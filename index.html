@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="generator" content="ffl-standings-site">
+<meta name="robots" content="noindex">
+<title>FFL Playoffs Standings</title>
+<style>
+:root{--deep:#122e20;--field:#1f5a3a;--gold:#d4a937;--ink:#17231c;--muted:#5d6b62;--line:#d5ddd7;--bg:#f3f6f3}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,"Segoe UI",sans-serif}
+header{background:var(--deep);color:#fff;padding:18px 16px}
+header div,main{max-width:760px;margin:0 auto}
+header h1{margin:0;font-size:1.5rem;color:var(--gold)}
+header p{margin:2px 0 0;font-size:.85rem;color:#cfdbd3}
+main{padding:16px}
+nav{display:flex;gap:8px;margin-bottom:16px}
+nav button{flex:1;min-height:44px;border:1px solid var(--line);background:#fff;color:var(--ink);font:inherit;font-weight:600;border-radius:4px;cursor:pointer}
+nav button[aria-pressed=true]{background:var(--field);border-color:var(--field);color:#fff}
+label{display:block;font-size:.85rem;color:var(--muted)}
+select,input{display:block;width:100%;min-height:44px;margin:4px 0 14px;padding:0 10px;border:1px solid var(--line);border-radius:4px;background:#fff;color:var(--ink);font:inherit}
+.list{background:#fff;border:1px solid var(--line);border-radius:4px}
+.row{border-top:1px solid var(--line)}
+.row:first-child{border-top:0}
+summary,.plain{display:flex;align-items:center;gap:12px;padding:11px 12px}
+summary{cursor:pointer;list-style:none}
+summary::-webkit-details-marker{display:none}
+.rank{width:2em;color:var(--muted);font-variant-numeric:tabular-nums}
+.top .rank{color:#8a6a10;font-weight:700}
+.who{flex:1;min-width:0;overflow-wrap:anywhere}
+.who b{display:block}
+.who span{font-size:.85rem;color:var(--muted)}
+.pts{font-weight:700;font-variant-numeric:tabular-nums}
+.lineup{margin:0;padding:0 12px 10px 54px;list-style:none;font-size:.92rem}
+.lineup li{display:flex;justify-content:space-between;gap:12px;padding:3px 0}
+.lineup span{color:var(--muted)}
+.note{padding:24px 12px;text-align:center;color:var(--muted)}
+h2{margin:26px 0 8px;font-size:1.1rem}
+</style>
+</head>
+<body>
+<header><div><h1 id="title">FFL Playoffs</h1><p id="updated" role="status">Loading standings…</p></div></header>
+<main>
+<nav aria-label="Views"><button type="button" data-view="standings" aria-pressed="true">Standings</button><button type="button" data-view="contestants" aria-pressed="false">Contestants</button></nav>
+<div id="controls"></div>
+<div id="view"></div>
+</main>
+<script>
+const DATA_URL = "https://raw.githubusercontent.com/POFFLeague13/PlayoffFF/data/data.json";
+const ROUNDS = ["Wild Card", "Divisional", "Conference", "Super Bowl"];
+const WEEKS = [...Array.from({ length: 17 }, (_, i) => [`week${i + 1}`, `Regular season, week ${i + 1}`]), ...ROUNDS.map((r, i) => [`post${i + 1}`, `Playoffs, ${r}`])];
+const $ = (id) => document.getElementById(id);
+const fmt = (n) => Number(n).toLocaleString("en-US", { maximumFractionDigits: 2 });
+let data = null, view = "standings", week = "", filter = "";
+
+// Names come from contestants, so everything is added as text and never as HTML.
+function el(tag, props, ...kids) {
+  const node = Object.assign(document.createElement(tag), props || {});
+  node.append(...kids);
+  return node;
+}
+const person = (name) => name.replace(/[\s\-\u2013\u2014]+\d+$/, "") || name;
+const activeWeeks = () => WEEKS.filter(([key]) => data.teams.some((t) => t.weeks[key]));
+
+function lineup(team) {
+  const list = el("ul", { className: "lineup" });
+  for (const [index, points] of team.weeks[week].lineup) {
+    const [name, position, club] = data.players[index];
+    list.append(el("li", null, el("div", null, name + " ", el("span", { textContent: `${position}, ${club}` })), el("div", { textContent: fmt(points) })));
+  }
+  return list;
+}
+function renderStandings() {
+  const box = el("div", { className: "list" });
+  const score = (t) => (week === "all" ? t.total : t.weeks[week].total);
+  const ranked = data.teams.filter((t) => (week === "all" ? Object.keys(t.weeks).length : t.weeks[week])).sort((a, b) => score(b) - score(a) || a.name.localeCompare(b.name));
+  const q = filter.trim().toLowerCase();
+  let rank = 0;
+  ranked.forEach((team, i) => {
+    if (i === 0 || score(team) !== score(ranked[i - 1])) rank = i + 1;
+    if (q && !`${team.name} ${team.owner}`.toLowerCase().includes(q)) return;
+    const line = [el("span", { className: "rank", textContent: rank }), el("div", { className: "who" }, el("b", { textContent: team.name }), el("span", { textContent: team.owner })), el("span", { className: "pts", textContent: fmt(score(team)) })];
+    const cls = `row${rank <= 3 ? " top" : ""}`;
+    box.append(week === "all" ? el("div", { className: `${cls} plain` }, ...line) : el("details", { className: cls }, el("summary", null, ...line), lineup(team)));
+  });
+  if (!box.childNodes.length) box.append(el("p", { className: "note", textContent: q ? "No team matches that search." : "No teams have a lineup yet." }));
+  const parts = [box];
+  if (data.prizes.length) {
+    const prizes = el("div", { className: "list" });
+    for (const p of data.prizes) prizes.append(el("div", { className: "row plain" }, el("div", { className: "who", textContent: `${["1st", "2nd", "3rd"][p.place - 1] || p.place} place, ${p.share}` }), el("span", { className: "pts", textContent: `${fmt(p.amount)} ${p.unit}` })));
+    parts.push(el("h2", { textContent: "Projected prizes" }), prizes);
+  }
+  if (data.rules.length) {
+    const rules = el("div", { className: "list" });
+    for (const r of data.rules) rules.append(el("div", { className: "row plain", textContent: r }));
+    parts.push(el("h2", { textContent: "Rules" }), rules);
+  }
+  $("view").replaceChildren(...parts);
+}
+function renderContestants() {
+  const box = el("div", { className: "list" });
+  const q = filter.trim().toLowerCase();
+  for (const name of data.contestants) {
+    const teams = data.teams.filter((t) => person(t.owner).toLowerCase() === name.toLowerCase()).map((t) => t.name);
+    if (q && !`${name} ${teams.join(" ")}`.toLowerCase().includes(q)) continue;
+    box.append(el("div", { className: "row plain" }, el("div", { className: "who" }, el("b", { textContent: name }), el("span", { textContent: teams.join(", ") || "Roster not posted yet" }))));
+  }
+  if (!box.childNodes.length) box.append(el("p", { className: "note", textContent: "No contestants to show." }));
+  $("view").replaceChildren(box);
+}
+const renderView = () => (view === "standings" ? renderStandings() : renderContestants());
+function render() {
+  const controls = [];
+  if (view === "standings") {
+    const select = el("select", { onchange: (e) => { week = e.target.value; renderView(); } });
+    for (const [key, name] of [...activeWeeks().reverse(), ["all", "All weeks combined"]]) select.append(el("option", { value: key, textContent: name }));
+    select.value = week;
+    controls.push(el("label", null, "Week", select));
+  }
+  controls.push(el("label", null, view === "standings" ? "Find a team or contestant" : "Find a contestant", el("input", { type: "search", value: filter, oninput: (e) => { filter = e.target.value; renderView(); } })));
+  $("controls").replaceChildren(...controls);
+  renderView();
+}
+for (const button of document.querySelectorAll("nav button")) button.onclick = () => {
+  view = button.dataset.view;
+  document.querySelectorAll("nav button").forEach((b) => b.setAttribute("aria-pressed", String(b === button)));
+  if (data) render();
+};
+async function load() {
+  try {
+    const response = await fetch(DATA_URL, { cache: "no-cache" });
+    if (!response.ok) throw new Error("missing");
+    const next = await response.json();
+    if (data && next.updatedAt === data.updatedAt) return;
+    data = next;
+    const weeks = activeWeeks();
+    if (week !== "all" && !weeks.some(([key]) => key === week)) {
+      const scored = weeks.filter(([key]) => data.teams.some((t) => t.weeks[key] && t.weeks[key].total));
+      week = (scored.at(-1) || weeks.at(-1) || ["all"])[0];
+    }
+    if (data.leagueName) $("title").textContent = document.title = data.leagueName;
+    $("updated").textContent = `Updated ${new Date(data.updatedAt).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`;
+    render();
+  } catch {
+    if (!data) $("updated").textContent = "The standings could not be loaded. Try again in a few minutes.";
+  }
+}
+load();
+setInterval(load, 120000);
+</script>
+</body>
+</html>
